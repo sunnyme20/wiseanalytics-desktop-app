@@ -306,6 +306,60 @@ V2 endpoints are powered by `broker_tokens.master_token_list` for broader instru
 
 ---
 
+### 2. Resolve Broker Tokens (V2)
+
+**Endpoint:** `POST /api/v2/market-data/broker-tokens/`
+
+**Description:** Resolve broker-specific trading tokens for a list of stock symbols and exchanges. The broker-token map is pre-loaded into memory at application startup (cached in Redis until 9 AM daily), so no database round-trip occurs at request time.
+
+**Request Body:**
+
+```json
+{
+  "symbols": ["RELIANCE", "TCS"],
+  "exchanges": ["NSE", "NSE"],
+  "broker_name": "angelone"
+}
+```
+
+| Field         | Type     | Required | Description                                                    |
+|---------------|----------|----------|----------------------------------------------------------------|
+| `symbols`     | string[] | Yes      | List of stock trading symbols to resolve                       |
+| `exchanges`   | string[] | Yes      | List of exchanges (one per symbol, or a single value broadcast to all symbols) |
+| `broker_name` | string   | Yes      | Broker name (e.g. `angelone`, `zerodha`)                       |
+
+**Response (Success — 200):**
+
+```json
+{
+  "success": true,
+  "message": "Resolved broker tokens",
+  "error": "",
+  "data": [
+    {
+      "tradingsymbol": "RELIANCE",
+      "exchange": "NSE",
+      "broker_token": "3045",
+      "actual_symbol_name": "RELIANCE INDUSTRIES LTD"
+    },
+    {
+      "tradingsymbol": "TCS",
+      "exchange": "NSE",
+      "broker_token": "11536",
+      "actual_symbol_name": "TATA CONSULTANCY SERVICES LTD"
+    }
+  ]
+}
+```
+
+**Notes:**
+- Symbols that cannot be resolved (no matching entry in the broker-token map) are silently omitted from the response.
+- The in-memory map is populated at startup via `_ensure_broker_tokens_v2()` and refreshed daily via Redis TTL.
+
+**Authentication:** Not currently enforced (JWT dependency is commented out).
+
+---
+
 ## Option Chain Endpoints
 
 Endpoints for fetching option expiry dates and building live option chains with real-time pricing from broker APIs. All data is pre-loaded at startup from `broker_tokens.master_token_list`.
