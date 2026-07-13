@@ -3,6 +3,7 @@ module WiseTerminal
 go 1.26.4
 
 require (
+	github.com/sunnyme20/marketconnector v0.0.0-00010101000000-000000000000
 	github.com/sunnyme20/wiseanlytics v0.0.0
 	github.com/wailsapp/wails/v2 v2.12.0
 )
@@ -40,7 +41,6 @@ require (
 	github.com/remyoudompheng/bigfft v0.0.0-20230129092748-24d4a6f8daec // indirect
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/samber/lo v1.49.1 // indirect
-	github.com/sunnyme20/marketconnector v0.0.0-00010101000000-000000000000 // indirect
 	github.com/tkrajina/go-reflector v0.5.8 // indirect
 	github.com/valyala/bytebufferpool v1.0.0 // indirect
 	github.com/valyala/fasttemplate v1.2.2 // indirect

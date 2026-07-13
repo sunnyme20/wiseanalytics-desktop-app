@@ -65,7 +65,8 @@ backend/
 5. **Secrets** in OS keychain via `go-keyring`, service name `"wise-analytics"`, key format `{userID}/{brokerName}/{api-key|access-token}`
 6. **API path constants** in `models/endpoints.go` — never hardcode URLs
 7. **Helpers shared across services** go in `lib/` — e.g., `lib.ResolveBrokerToken()`, `lib.MapExchange()`
-8. **Cross-service types** go in `models/` — e.g., `models.HistoricalDataRequest`, `models.HistoricalDataResult`
+8. **Business logic** goes in `service/` — one file per domain (`broker_service.go`, `historical_service.go`, `holding_service.go`, etc.)
+9. **Request/Response structs** go in `models/` — e.g., `models.HistoricalDataRequest`, `models.HistoricalDataResult`, `models.BrokerHolding`
 
 ### Data Flow (Example: Historical Data)
 ```

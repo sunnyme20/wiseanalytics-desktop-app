@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 
+	brokerModel "github.com/sunnyme20/marketconnector/brokers/model"
 	"github.com/sunnyme20/wiseanlytics/pkg/app"
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
 // App struct
@@ -276,18 +278,86 @@ func (a *App) GetBrokerAccessToken(userID, brokerName string) (string, error) {
 	return a.desktop.Broker.GetAccessToken(userID, brokerName)
 }
 
-// GetHistoricalDataForSymbol fetches historical candle data for a symbol via the broker.
-// Parameters:
-//   - userID:     the logged-in user's ID
-//   - brokerName: the broker name (e.g. "angelone")
-//   - symbolName: the trading symbol (e.g. "RELIANCE")
-//   - exchange:   the exchange (e.g. "NSE")
-//   - timeframe:  candle interval: "1m", "3m", "5m", "10m", "15m", "30m", "1h", "1d"
-//   - fromDate:   start date in "2006-01-02 15:04" format (optional)
-//   - toDate:     end date in "2006-01-02 15:04" format (optional)
+// GetBrokerHoldings fetches holdings from the broker using the stored keychain credentials.
+func (a *App) GetBrokerHoldings(userID, brokerName string) (map[string]interface{}, error) {
+	if a.desktop == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.GetHoldings(userID, brokerName)
+}
+
+// StartWSStream starts the broker WebSocket stream for a user and broker.
+// Ticks are emitted to the frontend via runtime.EventsEmit("ws:tick", ...).
+func (a *App) StartWSStream(userID, brokerName string) error {
+	if a.desktop == nil || a.desktop.WS == nil {
+		return fmt.Errorf("backend not initialised")
+	}
+	fmt.Printf("[WS] StartWSStream called for user=%s broker=%s\n", userID, brokerName)
+	err := a.desktop.WS.StartBrokerStream(userID, brokerName, func(quote brokerModel.MarketQuoteResponse) {
+		if a.ctx != nil {
+			runtime.EventsEmit(a.ctx, "ws:tick", quote)
+		}
+	})
+	if err != nil {
+		fmt.Printf("[WS] StartWSStream FAILED: %v\n", err)
+	} else {
+		fmt.Printf("[WS] StartWSStream succeeded for broker=%s\n", brokerName)
+	}
+	return err
+}
+
+// StopWSStream stops the broker WebSocket stream.
+func (a *App) StopWSStream(brokerName string) error {
+	if a.desktop == nil || a.desktop.WS == nil {
+		return fmt.Errorf("backend not initialised")
+	}
+	a.desktop.WS.StopBrokerStream(brokerName)
+	return nil
+}
+
+// SubscribeWSSymbols subscribes symbols to the active WebSocket stream.
+func (a *App) SubscribeWSSymbols(brokerName string, mode int, symbols []map[string]interface{}) ([]string, error) {
+	if a.desktop == nil || a.desktop.WS == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	fmt.Printf("[WS] SubscribeWSSymbols called for broker=%s mode=%d symbols=%v\n", brokerName, mode, symbols)
+	result, err := a.desktop.WS.SubscribeSymbols(brokerName, mode, symbols)
+	if err != nil {
+		fmt.Printf("[WS] SubscribeWSSymbols FAILED: %v\n", err)
+	} else {
+		fmt.Printf("[WS] SubscribeWSSymbols succeeded: %v\n", result)
+	}
+	return result, err
+}
+
+// UnsubscribeWSSymbols unsubscribes symbols from the active WebSocket stream.
+func (a *App) UnsubscribeWSSymbols(brokerName string, symbols []map[string]interface{}) error {
+	if a.desktop == nil || a.desktop.WS == nil {
+		return fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.WS.UnsubscribeSymbols(brokerName, symbols)
+}
+
+// IsWSStreamActive reports whether a broker WebSocket stream is active.
+func (a *App) IsWSStreamActive(brokerName string) bool {
+	if a.desktop == nil || a.desktop.WS == nil {
+		return false
+	}
+	return a.desktop.WS.IsStreamActive(brokerName)
+}
+
+// GetHistoricalDataForSymbol fetches historical data for a symbol through the desktop service.
 func (a *App) GetHistoricalDataForSymbol(userID, brokerName, symbolName, exchange, timeframe, fromDate, toDate string) (map[string]interface{}, error) {
 	if a.desktop == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
 	return a.desktop.GetHistoricalDataForSymbol(userID, brokerName, symbolName, exchange, timeframe, fromDate, toDate)
+}
+
+// GetOptionChainOI fetches option chain open interest data through the desktop options service.
+func (a *App) GetOptionChainOI(tradingSymbol, exchange string, noOfStrikes int8, brokerName, clientCode, expiry string) (map[string]interface{}, error) {
+	if a.desktop == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.GetOpenInterestJSON(tradingSymbol, exchange, noOfStrikes, brokerName, clientCode, expiry)
 }
