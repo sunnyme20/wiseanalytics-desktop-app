@@ -727,7 +727,7 @@ GET /api/v1/option/option-chain/oi?name=NIFTY&exchange=NFO&broker_name=angelone&
     "event_date": "2026-02-25T00:00:00Z",
     "pct_change": 2.5,
     "rsi": 72.1,
-    "pct_gap": 0.5,
+    "gap_pct": 0.5,
     "pct_day_range": 1.2,
     "return_5": 3.0,
     "return_10": 4.5,

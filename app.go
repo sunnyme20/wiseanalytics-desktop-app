@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 	"fmt"
+	"strings"
 
-	brokerModel "github.com/sunnyme20/marketconnector/brokers/model"
 	"github.com/sunnyme20/wiseanlytics/pkg/app"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
+	"github.com/zalando/go-keyring"
 )
 
 // App struct
@@ -188,6 +189,16 @@ func (a *App) GetDatabaseStatus() map[string]string {
 }
 
 // ---------------------------------------------------------------------------
+// Broker name normalisation helper
+// ---------------------------------------------------------------------------
+
+// normalizeBrokerName lowercases the broker name for consistent case-insensitive
+// lookups across keyring, database, and marketconnector SDK.
+func normalizeBrokerName(name string) string {
+	return strings.ToLower(name)
+}
+
+// ---------------------------------------------------------------------------
 // Broker operations (Wails-bound)
 // ---------------------------------------------------------------------------
 
@@ -197,7 +208,7 @@ func (a *App) BrokerLogin(userID, brokerName, apiKey, clientCode, password, totp
 	if a.desktop == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.BrokerLogin(userID, brokerName, apiKey, clientCode, password, totp)
+	return a.desktop.BrokerLogin(userID, normalizeBrokerName(brokerName), apiKey, clientCode, password, totp)
 }
 
 // BrokerLogout clears the broker's access token from the OS keychain.
@@ -206,7 +217,7 @@ func (a *App) BrokerLogout(userID, brokerName string) error {
 	if a.desktop == nil || a.desktop.Broker == nil {
 		return fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.Broker.ClearCredentials(userID, brokerName)
+	return a.desktop.Broker.ClearCredentials(userID, normalizeBrokerName(brokerName))
 }
 
 // BrokerRevoke removes a broker connection entirely — deletes the DB record
@@ -215,7 +226,7 @@ func (a *App) BrokerRevoke(userID, brokerName string) error {
 	if a.desktop == nil || a.desktop.Broker == nil {
 		return fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.Broker.DeleteBroker(userID, brokerName)
+	return a.desktop.Broker.DeleteBroker(userID, normalizeBrokerName(brokerName))
 }
 
 // ListBrokers returns all saved broker connections for a given user.
@@ -251,7 +262,7 @@ func (a *App) ValidateBrokerSession(userID, brokerName string) (map[string]inter
 	if a.desktop == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.ValidateBrokerSession(userID, brokerName)
+	return a.desktop.ValidateBrokerSession(userID, normalizeBrokerName(brokerName))
 }
 
 // SetPrimaryBroker marks a broker as the primary for the user.
@@ -259,7 +270,7 @@ func (a *App) SetPrimaryBroker(userID, brokerName string) error {
 	if a.desktop == nil {
 		return fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.SetPrimaryBroker(userID, brokerName)
+	return a.desktop.SetPrimaryBroker(userID, normalizeBrokerName(brokerName))
 }
 
 // GetBrokerAPIKey retrieves the stored API key from the OS keychain.
@@ -267,7 +278,22 @@ func (a *App) GetBrokerAPIKey(userID, brokerName string) (string, error) {
 	if a.desktop == nil || a.desktop.Broker == nil {
 		return "", fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.Broker.GetAPIKey(userID, brokerName)
+	return a.desktop.Broker.GetAPIKey(userID, normalizeBrokerName(brokerName))
+}
+
+// GetSavedBrokerAPIKey retrieves the saved broker API key using client code + broker name.
+// Uses the keyring key format: {clientCode}/{brokerName}/api-key.
+func (a *App) GetSavedBrokerAPIKey(brokerName, clientCode string) (string, error) {
+	if a.desktop == nil {
+		return "", fmt.Errorf("backend not initialised")
+	}
+	brokerName = normalizeBrokerName(brokerName)
+	keyringKey := fmt.Sprintf("%s/%s/%s", clientCode, brokerName, "api-key")
+	key, err := keyring.Get("wise-analytics", keyringKey)
+	if err != nil {
+		return "", fmt.Errorf("saved API key not found for %s/%s: %w", clientCode, brokerName, err)
+	}
+	return key, nil
 }
 
 // GetBrokerAccessToken retrieves the stored access token from the OS keychain.
@@ -275,7 +301,7 @@ func (a *App) GetBrokerAccessToken(userID, brokerName string) (string, error) {
 	if a.desktop == nil || a.desktop.Broker == nil {
 		return "", fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.Broker.GetAccessToken(userID, brokerName)
+	return a.desktop.Broker.GetAccessToken(userID, normalizeBrokerName(brokerName))
 }
 
 // GetBrokerHoldings fetches holdings from the broker using the stored keychain credentials.
@@ -283,7 +309,7 @@ func (a *App) GetBrokerHoldings(userID, brokerName string) (map[string]interface
 	if a.desktop == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.GetHoldings(userID, brokerName)
+	return a.desktop.GetHoldings(userID, normalizeBrokerName(brokerName))
 }
 
 // StartWSStream starts the broker WebSocket stream for a user and broker.
@@ -292,10 +318,11 @@ func (a *App) StartWSStream(userID, brokerName string) error {
 	if a.desktop == nil || a.desktop.WS == nil {
 		return fmt.Errorf("backend not initialised")
 	}
+	brokerName = normalizeBrokerName(brokerName)
 	fmt.Printf("[WS] StartWSStream called for user=%s broker=%s\n", userID, brokerName)
-	err := a.desktop.WS.StartBrokerStream(userID, brokerName, func(quote brokerModel.MarketQuoteResponse) {
+	err := a.desktop.WS.StartBrokerStream(userID, brokerName, func(data interface{}) {
 		if a.ctx != nil {
-			runtime.EventsEmit(a.ctx, "ws:tick", quote)
+			runtime.EventsEmit(a.ctx, "ws:tick", data)
 		}
 	})
 	if err != nil {
@@ -311,7 +338,7 @@ func (a *App) StopWSStream(brokerName string) error {
 	if a.desktop == nil || a.desktop.WS == nil {
 		return fmt.Errorf("backend not initialised")
 	}
-	a.desktop.WS.StopBrokerStream(brokerName)
+	a.desktop.WS.StopBrokerStream(normalizeBrokerName(brokerName))
 	return nil
 }
 
@@ -320,6 +347,7 @@ func (a *App) SubscribeWSSymbols(brokerName string, mode int, symbols []map[stri
 	if a.desktop == nil || a.desktop.WS == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
+	brokerName = normalizeBrokerName(brokerName)
 	fmt.Printf("[WS] SubscribeWSSymbols called for broker=%s mode=%d symbols=%v\n", brokerName, mode, symbols)
 	result, err := a.desktop.WS.SubscribeSymbols(brokerName, mode, symbols)
 	if err != nil {
@@ -335,7 +363,7 @@ func (a *App) UnsubscribeWSSymbols(brokerName string, symbols []map[string]inter
 	if a.desktop == nil || a.desktop.WS == nil {
 		return fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.WS.UnsubscribeSymbols(brokerName, symbols)
+	return a.desktop.WS.UnsubscribeSymbols(normalizeBrokerName(brokerName), symbols)
 }
 
 // IsWSStreamActive reports whether a broker WebSocket stream is active.
@@ -343,7 +371,7 @@ func (a *App) IsWSStreamActive(brokerName string) bool {
 	if a.desktop == nil || a.desktop.WS == nil {
 		return false
 	}
-	return a.desktop.WS.IsStreamActive(brokerName)
+	return a.desktop.WS.IsStreamActive(normalizeBrokerName(brokerName))
 }
 
 // GetHistoricalDataForSymbol fetches historical data for a symbol through the desktop service.
@@ -351,7 +379,52 @@ func (a *App) GetHistoricalDataForSymbol(userID, brokerName, symbolName, exchang
 	if a.desktop == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.GetHistoricalDataForSymbol(userID, brokerName, symbolName, exchange, timeframe, fromDate, toDate)
+	return a.desktop.GetHistoricalDataForSymbol(userID, normalizeBrokerName(brokerName), symbolName, exchange, timeframe, fromDate, toDate)
+}
+
+// RunScreener runs the stock screener through the desktop screener service.
+// OptionsJSON is a JSON string encoding all screener options:
+//
+//	{
+//	  "filters": [{"indicator":"rsi","operator":">","value":70}, ...],
+//	  "combine_by": "AND"|"OR",
+//	  "group_names": ["NIFTY_50", ...],
+//	  "filter_only_groups": true|false
+//	}
+func (a *App) RunScreener(userID, brokerName, optionsJSON string) ([]map[string]interface{}, error) {
+	if a.desktop == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.RunScreener(userID, normalizeBrokerName(brokerName), optionsJSON)
+}
+
+// RunBacktest runs a strategy backtest through the desktop backtest service.
+// configJSON is a serialised BacktestConfig from the frontend.
+// backtestName is the user-facing strategy name used for persistence.
+// The service fetches historical data via the broker and sends it to the V2
+// backtest API, returning the result.
+func (a *App) RunBacktest(configJSON, userID, backtestName, brokerName, accessToken string) (map[string]interface{}, error) {
+	if a.desktop == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.RunBacktest(configJSON, userID, backtestName, normalizeBrokerName(brokerName), accessToken)
+}
+
+// GetBacktestResults retrieves all saved backtest results for the given user
+// from the local SQLite database, ordered by most recent first.
+func (a *App) GetBacktestResults(userID string) ([]map[string]interface{}, error) {
+	if a.desktop == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.GetBacktestResults(userID)
+}
+
+// DeleteBacktestResult removes a saved backtest result by its backtest_id (UUID) and user_id.
+func (a *App) DeleteBacktestResult(backtestID, userID string) error {
+	if a.desktop == nil {
+		return fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.DeleteBacktestResult(backtestID, userID)
 }
 
 // GetOptionChainOI fetches option chain open interest data through the desktop options service.
@@ -359,5 +432,13 @@ func (a *App) GetOptionChainOI(tradingSymbol, exchange string, noOfStrikes int8,
 	if a.desktop == nil {
 		return nil, fmt.Errorf("backend not initialised")
 	}
-	return a.desktop.GetOpenInterestJSON(tradingSymbol, exchange, noOfStrikes, brokerName, clientCode, expiry)
+	return a.desktop.GetOpenInterestJSON(tradingSymbol, exchange, noOfStrikes, normalizeBrokerName(brokerName), clientCode, expiry)
+}
+
+// GetOptionChain fetches the full option chain (CE + PE) through the desktop options service.
+func (a *App) GetOptionChain(tradingSymbol, exchange string, noOfStrikes int8, brokerName, clientCode, expiry string) (map[string]interface{}, error) {
+	if a.desktop == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.GetOptionChainJSON(tradingSymbol, exchange, noOfStrikes, normalizeBrokerName(brokerName), clientCode, expiry)
 }
