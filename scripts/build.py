@@ -18,6 +18,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -582,6 +583,66 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _stable_name(path: Path, cfg: dict) -> str:
+    """Version-less asset name so GitHub releases/latest/download/<name> works.
+    Only matches production artifacts (_v<version> not followed by '-dev')."""
+    name = path.name
+    ver = re.escape(app_version(cfg))
+    name = re.sub(rf"[-_]v{ver}(?!-)", "", name)
+    m = re.match(rf"^(.*)-{ver}-1\.(x86_64|aarch64)\.rpm$", name)
+    if m:
+        name = f"{m.group(1)}.{m.group(2)}.rpm"
+    return name
+
+
+def write_latest_copies(cfg: dict, entries=None) -> list:
+    """Copy just-built artifacts to build/latest/ under stable, version-less
+    names, so GitHub's .../releases/latest/download/<name> links always fetch
+    the newest build. Only produced for production builds.
+
+    `entries` is a list of (os, arch, Path) from the current run; when None,
+    the build/bin directory is scanned for versioned artifacts instead."""
+    if cfg["environment"] != "production":
+        print("[latest] skipped (development build — stable names are for releases only)")
+        return []
+
+    latest_dir = ROOT / "build" / "latest"
+    latest_dir.mkdir(parents=True, exist_ok=True)
+
+    sources = []
+    ver = re.escape(app_version(cfg))
+    if entries is not None:
+        # Release mode: add/refresh this OS's stable copies without removing
+        # the other OSes' files (so release-linux + release-windows both land).
+        for _, _, p in entries:
+            path = Path(p)
+            if path.is_file():
+                sources.append(path)
+    else:
+        # Scan mode: clear stale copies, then regenerate from all of build/bin.
+        for old in latest_dir.iterdir():
+            if old.is_file():
+                old.unlink()
+        for p in sorted(BIN_DIR.iterdir()):
+            if p.is_file() and p.suffix in (".deb", ".zip", ".exe", ".rpm") and re.search(
+                rf"[-_]v{ver}(?!-)", p.name
+            ):
+                sources.append(p)
+
+    copies = []
+    for p in sources:
+        dst = latest_dir / _stable_name(p, cfg)
+        shutil.copy2(p, dst)
+        copies.append(dst)
+        print(f"[latest] {dst.relative_to(ROOT)}")
+
+    repo = cfg.get("update", {}).get("repo", "")
+    for c in copies:
+        url = f"https://github.com/{repo}/releases/latest/download/{c.name}"
+        print(f"[latest] share: {url}")
+    return copies
+
+
 def write_update_manifest(cfg: dict, entries) -> None:
     """Generate update/latest.json (+ build/bin copy) with checksums for the
     artifacts just produced. `entries` is a list of (os, arch, Path)."""
@@ -644,6 +705,7 @@ def main() -> int:
 
     sub.add_parser("info")
     sub.add_parser("sync").add_argument("--env", choices=["development", "production"])
+    sub.add_parser("latest").add_argument("--env", choices=["development", "production"])
     b = sub.add_parser("build")
     b.add_argument("--os", required=True, choices=["linux", "windows", "mac"])
     b.add_argument("--arch", default="amd64", choices=["amd64", "arm64", "all"])
@@ -679,8 +741,9 @@ def main() -> int:
         print(f"[done] synced configs for environment: {env}")
         return 0
 
-    arches = ["amd64", "arm64"] if args.arch == "all" else [args.arch]
-    os_name = "darwin" if args.os == "mac" else args.os
+    arch = getattr(args, "arch", "amd64")
+    arches = ["amd64", "arm64"] if arch == "all" else [arch]
+    os_name = "darwin" if getattr(args, "os", "") == "mac" else getattr(args, "os", "")
 
     if args.command == "build":
         for arch in arches:
@@ -697,6 +760,7 @@ def main() -> int:
                 print(f"[done] packaged -> {artifact}")
                 entries.append((os_name, arch, artifact))
         write_update_manifest(cfg, entries)
+        write_latest_copies(cfg, entries)
         return 0
 
     if args.command == "release":
@@ -708,6 +772,12 @@ def main() -> int:
                 print(f"[done] release -> {artifact}")
                 entries.append((os_name, arch, artifact))
         write_update_manifest(cfg, entries)
+        write_latest_copies(cfg, entries)
+        return 0
+
+    if args.command == "latest":
+        # Regenerate stable copies from whatever versioned artifacts already exist.
+        write_latest_copies(cfg)
         return 0
 
     return 1

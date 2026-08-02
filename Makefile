@@ -5,10 +5,10 @@ PY      := python3
 SCRIPT  := scripts/build.py
 OS      := $(shell uname -s | tr 'A-Z' 'a-z')
 
-.PHONY: help info sync dev dev-build dev-build-linux \
+.PHONY: help info sync dev dev-build dev-build-linux latest \
         build-linux build-linux-arm64 build-windows build-windows-arm64 build-mac \
         package-linux package-linux-arm64 package-windows package-windows-arm64 package-mac \
-        release release-linux release-linux-arm64 release-linux-all \
+        release release-all release-linux release-linux-arm64 release-linux-all \
         release-windows release-windows-arm64 release-windows-all release-mac clean
 
 help: ## Show this help (list all commands + what they do)
@@ -30,6 +30,9 @@ dev-build: ## Dev release package for this OS — produces -dev .deb/.zip (local
 
 dev-build-linux: ## Dev release package for Linux — produces -dev .deb/.zip (local FastAPI)
 	$(PY) $(SCRIPT) release --os linux --arch amd64 --env development
+
+latest: ## Regenerate stable version-less copies in build/latest (for GitHub latest/download links)
+	$(PY) $(SCRIPT) latest
 
 build-linux: ## Build the Linux amd64 binary only (no packaging)
 	$(PY) $(SCRIPT) build --os linux --arch amd64
@@ -63,6 +66,10 @@ package-mac: ## Package existing macOS .app → zip
 
 release: ## Full release (build + package) for this machine's OS
 release: release-$(OS)
+
+release-all: ## Full release for Linux + Windows (both arches); latest copies for all — mac needs a Mac
+	$(PY) $(SCRIPT) release --os linux --arch all
+	$(PY) $(SCRIPT) release --os windows --arch all
 
 release-linux: ## Linux release (amd64): .deb + .rpm + portable zip
 	$(PY) $(SCRIPT) release --os linux --arch amd64
