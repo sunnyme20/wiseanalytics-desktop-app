@@ -2,7 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"os/exec"
+	goruntime "runtime"
 	"strings"
 
 	"github.com/sunnyme20/wiseanlytics/pkg/app"
@@ -89,6 +92,63 @@ func (a *App) GetAppInfo() map[string]string {
 		"version": a.desktop.Config.App.Version,
 		"env":     a.desktop.Config.App.Environment,
 	}
+}
+
+// CheckForUpdate checks the update manifest for a newer version and returns
+// the update info (or updateAvailable=false when already up to date).
+func (a *App) CheckForUpdate() (map[string]interface{}, error) {
+	if a.desktop == nil || a.desktop.Update == nil {
+		return nil, fmt.Errorf("backend not initialised")
+	}
+	info, err := a.desktop.Update.Check()
+	if err != nil {
+		return nil, err
+	}
+	data, err := json.Marshal(info)
+	if err != nil {
+		return nil, fmt.Errorf("marshal update info: %w", err)
+	}
+	var m map[string]interface{}
+	if err := json.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("unmarshal update info: %w", err)
+	}
+	return m, nil
+}
+
+// DownloadUpdate downloads the given URL into destDir (defaults to Downloads)
+// and returns the local path. The caller is expected to verify the checksum
+// provided by CheckForUpdate.
+func (a *App) DownloadUpdate(url, destDir string) (string, error) {
+	if a.desktop == nil || a.desktop.Update == nil {
+		return "", fmt.Errorf("backend not initialised")
+	}
+	return a.desktop.Update.Download(url, destDir)
+}
+
+// OpenDownload opens a local file/folder using the OS default handler
+// (e.g. launch a downloaded installer).
+func (a *App) OpenDownload(path string) error {
+	if path == "" {
+		return fmt.Errorf("empty path")
+	}
+	return openWithDefaultApp(path)
+}
+
+// openWithDefaultApp launches the OS default handler for the given path.
+func openWithDefaultApp(path string) error {
+	var cmd *exec.Cmd
+	switch goruntime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", path)
+	case "darwin":
+		cmd = exec.Command("open", path)
+	default:
+		cmd = exec.Command("xdg-open", path)
+	}
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("open %s: %w", path, err)
+	}
+	return nil
 }
 
 // GetCurrentUser returns the last logged-in user as a map, or nil if none.

@@ -10,5 +10,11 @@
   "author": {
     "name": "Sunny Srivastav",
     "email": "sunny.me20@gmail.com"
+  },
+  "info": {
+    "companyName": "WiseAnalytics",
+    "productName": "Wise Analytics",
+    "productVersion": "0.1.0",
+    "copyright": "Copyright (c) 2026 Sunny Srivastav"
   }
 }

@@ -10,10 +10,20 @@
     "protocol": "https",
     "domain": "api.wiseanalytics.in"
   },
+  "update": {
+    "repo": "sunnyme20/wiseanalytics-desktop-app",
+    "branch": "main",
+    "manifestPath": "update/latest.json"
+  },
   "output": {
     "binaryName": "WiseAnalytics",
     "debName": "wise-analytics",
+    "rpmName": "wise-analytics",
+    "linuxZipName": "WiseAnalytics_Linux_x64",
+    "linuxArmZipName": "WiseAnalytics_Linux_arm64",
     "windowsExeName": "WiseAnalytics_Windows_x64",
+    "windowsArmExeName": "WiseAnalytics_Windows_arm64",
+    "windowsSetupName": "WiseAnalytics_Setup",
     "macAppName": "WiseAnalytics_macOS"
   }
 }
