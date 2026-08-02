@@ -1,0 +1,159 @@
+# Wise Analytics — automated release workflow.
+#
+# Trigger: push a tag like v0.2.0  →  builds all platforms, generates the
+# versioned artifacts + stable "latest" copies + update/latest.json, creates
+# the GitHub release with everything attached, and updates update/latest.json
+# on the default branch (so the in-app auto-updater sees the new version).
+#
+# Note: amd64 for all OSes in CI. arm64 needs extra cross toolchains — build
+# those locally with `make release-linux-arm64` etc. if needed.
+
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux-windows:
+    name: Build Linux + Windows (amd64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev libwebkit2gtk-4.1-dev \
+            build-essential gcc-mingw-w64-x86-64 \
+            nsis fakeroot rpm python3 python3-pil
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+
+      - name: Resolve version from tag
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build + package Linux
+        run: python3 scripts/build.py release --os linux --arch amd64 --version ${{ steps.ver.outputs.version }}
+
+      - name: Build + package Windows
+        run: python3 scripts/build.py release --os windows --arch amd64 --version ${{ steps.ver.outputs.version }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-windows
+          path: |
+            build/bin/*.deb
+            build/bin/*.zip
+            build/bin/*.exe
+            build/latest/*
+            update/latest.json
+          if-no-files-found: warn
+
+  build-mac:
+    name: Build macOS (amd64)
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+
+      - name: Resolve version from tag
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build + package macOS
+        run: python3 scripts/build.py release --os mac --arch amd64 --version ${{ steps.ver.outputs.version }}
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mac
+          path: |
+            build/bin/*.zip
+            build/latest/*
+            update/latest.json
+          if-no-files-found: warn
+
+  release:
+    name: Create GitHub Release
+    needs: [build-linux-windows, build-mac]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Combine artifacts + merge update manifest
+        run: |
+          mkdir -p release
+          cp -f artifacts/linux-windows/* release/ 2>/dev/null || true
+          cp -f artifacts/mac/* release/ 2>/dev/null || true
+
+          # Merge latest.json from every job into one manifest (union of assets).
+          python3 - <<'PY'
+          import glob, json, os
+          merged = {"version": None, "notes": "", "assets": []}
+          for f in glob.glob("artifacts/*/latest.json"):
+              try:
+                  d = json.load(open(f))
+              except Exception:
+                  continue
+              merged["version"] = merged["version"] or d.get("version")
+              merged["assets"].extend(d.get("assets", []))
+          seen = set(); assets = []
+          for a in merged["assets"]:
+              if a["file"] not in seen:
+                  seen.add(a["file"]); assets.append(a)
+          merged["assets"] = assets
+          for f in glob.glob("release/latest.json"):
+              os.remove(f)
+          with open("release/latest.json", "w") as fh:
+              json.dump(merged, fh, indent=2); fh.write("\n")
+          PY
+
+      - name: Publish update manifest to default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp -f release/latest.json update/latest.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add update/latest.json
+          git commit -m "chore(release): update latest.json for $GITHUB_REF_NAME" || echo "no manifest changes"
+          git push origin HEAD
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release/* \
+            --title "Wise Analytics $GITHUB_REF_NAME" \
+            --notes "Automated release for $GITHUB_REF_NAME"

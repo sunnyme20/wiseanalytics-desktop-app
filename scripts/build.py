@@ -672,10 +672,28 @@ def write_update_manifest(cfg: dict, entries) -> None:
     manifest = {"version": app_version(cfg), "notes": "", "assets": assets}
     repo_manifest = ROOT / "update" / "latest.json"
     repo_manifest.parent.mkdir(parents=True, exist_ok=True)
+
+    # Merge with any existing manifest so multiple OS builds (e.g. CI running
+    # linux then windows) accumulate into one file. Reset when the version bumps.
+    if repo_manifest.exists():
+        try:
+            existing = json.loads(repo_manifest.read_text(encoding="utf-8"))
+            if existing.get("version") == manifest["version"]:
+                manifest["assets"] = existing.get("assets", []) + manifest["assets"]
+        except json.JSONDecodeError:
+            pass
+    seen = set()
+    merged_assets = []
+    for a in manifest["assets"]:
+        if a["file"] not in seen:
+            seen.add(a["file"])
+            merged_assets.append(a)
+    manifest["assets"] = merged_assets
+
     repo_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     bin_manifest = BIN_DIR / "latest.json"
     bin_manifest.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    print(f"[update] wrote manifest ({len(assets)} assets) -> {repo_manifest}")
+    print(f"[update] wrote manifest ({len(manifest['assets'])} assets) -> {repo_manifest}")
 
 
 # ---------------------------------------------------------------------------
@@ -710,15 +728,18 @@ def main() -> int:
     b.add_argument("--os", required=True, choices=["linux", "windows", "mac"])
     b.add_argument("--arch", default="amd64", choices=["amd64", "arm64", "all"])
     b.add_argument("--env", choices=["development", "production"])
+    b.add_argument("--version", help="override app version for this run (e.g. 0.2.0)")
     b.add_argument("--nsis", action="store_true", help="also build the Windows NSIS installer")
     p = sub.add_parser("package")
     p.add_argument("--os", required=True, choices=["linux", "windows", "mac"])
     p.add_argument("--arch", default="amd64", choices=["amd64", "arm64", "all"])
+    p.add_argument("--version", help="override app version for this run (e.g. 0.2.0)")
     p.add_argument("--nsis", action="store_true", help="also ship the Windows NSIS installer")
     r = sub.add_parser("release")
     r.add_argument("--os", required=True, choices=["linux", "windows", "mac"])
     r.add_argument("--arch", default="amd64", choices=["amd64", "arm64", "all"])
     r.add_argument("--env", choices=["development", "production"])
+    r.add_argument("--version", help="override app version for this run (e.g. 0.2.0)")
 
     args = parser.parse_args()
 
@@ -744,6 +765,10 @@ def main() -> int:
     arch = getattr(args, "arch", "amd64")
     arches = ["amd64", "arm64"] if arch == "all" else [arch]
     os_name = "darwin" if getattr(args, "os", "") == "mac" else getattr(args, "os", "")
+
+    # --version is a transient override (like --env); it never rewrites app.config.json.
+    if getattr(args, "version", None):
+        cfg["app"]["version"] = args.version
 
     if args.command == "build":
         for arch in arches:

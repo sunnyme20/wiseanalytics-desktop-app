@@ -6,16 +6,16 @@
       "os": "linux",
       "arch": "amd64",
       "file": "wise-analytics_v0.2.0_amd64.deb",
-      "size": 8341446,
-      "sha256": "1ad67341c039b7fe9677a839ae5142ea2b469a0ac0159f4d9e0a224654c62bf8",
+      "size": 8341522,
+      "sha256": "53fe494d15600455e8fd3c4bd2b612f860d7c8afc80605e63f6eca808be26bb8",
       "primary": true
     },
     {
       "os": "linux",
       "arch": "amd64",
       "file": "WiseAnalytics_Linux_x64_v0.2.0.zip",
-      "size": 9486153,
-      "sha256": "259ec50b01041e8d835aad4bb541fc6553b089ab0d49f3783d7545a0d6a8a7ca"
+      "size": 9486618,
+      "sha256": "d782e2b936ad1fbe99e08a83cc249fb0e1e22f0dbe5d23139cdbab24248fa806"
     }
   ]
 }
