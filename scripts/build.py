@@ -113,6 +113,13 @@ def app_version(cfg: dict) -> str:
     return cfg["app"]["version"]
 
 
+def artifact_version(cfg: dict) -> str:
+    """Version used in artifact filenames; development builds get a -dev suffix
+    so they can never be confused with production artifacts."""
+    v = app_version(cfg)
+    return f"{v}-dev" if cfg["environment"] == "development" else v
+
+
 # ---------------------------------------------------------------------------
 # Sync step: propagate the central config into wails.json / frontend / backend
 # ---------------------------------------------------------------------------
@@ -438,7 +445,8 @@ exit 0
     pi.write_text(postinst, encoding="utf-8")
     os.chmod(pi, 0o755)
 
-    deb_out = BIN_DIR / f"{deb_name}_{version}_{deb_arch}.deb"
+    fver = artifact_version(cfg)
+    deb_out = BIN_DIR / f"{deb_name}_v{fver}_{deb_arch}.deb"
     _run(["fakeroot", "dpkg-deb", "--build", "--root-owner-group",
           PACKAGE_DIR, deb_out])
     artifacts = [deb_out]
@@ -450,7 +458,7 @@ exit 0
 
     # Portable zip (self-contained binary + README).
     zip_name = cfg["output"]["linuxZipName"] if arch == "amd64" else cfg["output"]["linuxArmZipName"]
-    zip_out = BIN_DIR / f"{zip_name}_v{version}.zip"
+    zip_out = BIN_DIR / f"{zip_name}_v{fver}.zip"
     if zip_out.exists():
         zip_out.unlink()
     readme = f"""Wise Analytics — Linux (amd64)
@@ -503,9 +511,10 @@ def package_windows(cfg: dict, arch: str = "amd64", setup: bool = False) -> list
         raise SystemExit(f"Windows exe not found: {exe} — run 'build --os windows' first")
 
     version = app_version(cfg)
+    fver = artifact_version(cfg)
     artifacts = []
     zip_name = cfg["output"]["windowsExeName"] if arch == "amd64" else cfg["output"]["windowsArmExeName"]
-    out = BIN_DIR / f"{zip_name}_v{version}.zip"
+    out = BIN_DIR / f"{zip_name}_v{fver}.zip"
     arch_label = "x64 (amd64)" if arch == "amd64" else "ARM64"
 
     readme = f"""Wise Analytics — Windows ({arch_label})
@@ -535,7 +544,7 @@ API: {api_base_url(cfg)}
         # Wails names the NSIS installer <projectName>-<arch>-installer.exe
         installer = BIN_DIR / f"{cfg['app']['id']}-{arch}-installer.exe"
         if installer.exists():
-            setup_out = BIN_DIR / f"{cfg['output']['windowsSetupName']}_{arch}_v{version}.exe"
+            setup_out = BIN_DIR / f"{cfg['output']['windowsSetupName']}_{arch}_v{fver}.exe"
             shutil.copy2(installer, setup_out)
             artifacts.append(setup_out)
         else:
@@ -559,8 +568,8 @@ def package_mac(cfg: dict, arch: str = "amd64") -> Path:
             f"macOS .app not found: {app}. macOS must be built on a Mac "
             "(Wails cannot cross-compile the .app bundle from Linux)."
         )
-    version = app_version(cfg)
-    out = BIN_DIR / f"{cfg['output']['macAppName']}_v{version}.zip"
+    fver = artifact_version(cfg)
+    out = BIN_DIR / f"{cfg['output']['macAppName']}_v{fver}.zip"
     _zip_dir(out, f"{binary_name(cfg)}.app", app)
     return out
 
@@ -660,6 +669,9 @@ def main() -> int:
     if args.command == "info":
         _effective(cfg)
         return 0
+
+    api = api_base_url(cfg) if env == "production" else "http://127.0.0.1:8000"
+    print(f"\n[env] >>> {env.upper()} BUILD — API: {api} <<<\n")
 
     sync_all(cfg)
 
