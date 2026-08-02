@@ -1,0 +1,19 @@
+{
+  "app": {
+    "name": "Wise Analytics",
+    "id": "WiseAnalytics",
+    "version": "0.1.0",
+    "description": "Wise Analytics desktop trading terminal"
+  },
+  "environment": "production",
+  "api": {
+    "protocol": "https",
+    "domain": "api.wiseanalytics.in"
+  },
+  "output": {
+    "binaryName": "WiseAnalytics",
+    "debName": "wise-analytics",
+    "windowsExeName": "WiseAnalytics_Windows_x64",
+    "macAppName": "WiseAnalytics_macOS"
+  }
+}

@@ -4,7 +4,7 @@
 
 ```sh
 wails dev       # Live development (hot-reload frontend + Go backend)
-wails build     # Production build → build/bin/WiseTerminal
+wails build     # Production build → build/bin/WiseAnalytics
 cd frontend && npm run dev   # Standalone frontend dev server
 cd frontend && npm run lint  # Lint frontend
 ```

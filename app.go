@@ -29,7 +29,7 @@ func (a *App) startup(ctx context.Context) {
 
 	da, err := app.InitDesktop()
 	if err != nil {
-		fmt.Printf("WiseTerminal: failed to initialise backend: %v\n", err)
+		fmt.Printf("WiseAnalytics: failed to initialise backend: %v\n", err)
 		return
 	}
 	a.desktop = da
@@ -48,7 +48,7 @@ func (a *App) shutdown(ctx context.Context) {
 
 // Greet returns a greeting for the given name.
 func (a *App) Greet(name string) string {
-	return fmt.Sprintf("Hello %s, welcome to WiseTerminal!", name)
+	return fmt.Sprintf("Hello %s, welcome to WiseAnalytics!", name)
 }
 
 // Login authenticates the user against the external auth API.
@@ -79,7 +79,7 @@ func (a *App) Login(username, password string) (map[string]interface{}, error) {
 func (a *App) GetAppInfo() map[string]string {
 	if a.desktop == nil || a.desktop.Config == nil {
 		return map[string]string{
-			"name":    "WiseTerminal",
+			"name":    "WiseAnalytics",
 			"version": "unknown",
 			"env":     "unknown",
 		}
